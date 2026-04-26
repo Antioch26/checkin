@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antioch26 Check-in</title>
+<style>
+body{font-family:Arial,sans-serif;background:#000;color:#fff;margin:0;padding:20px;text-align:center;}
+h1{color:#C9A84C;font-size:22px;margin-bottom:4px;}
+h2{color:#E65100;font-size:14px;font-weight:normal;margin-top:0;}
+#scan-btn{background:#C9A84C;color:#000;border:none;padding:16px 32px;font-size:18px;font-weight:bold;border-radius:8px;cursor:pointer;margin:20px auto;display:block;width:80%;}
+#result{margin-top:24px;padding:20px;border-radius:8px;display:none;}
+.success{background:#1B5E20;border:2px solid #4CAF50;}
+.already{background:#E65100;border:2px solid #FF9800;}
+.error{background:#B71C1C;border:2px solid #F44336;}
+.checking{background:#333;border:2px solid #666;}
+#status-msg{font-size:20px;font-weight:bold;margin:8px 0;}
+#att-name{font-size:24px;font-weight:bold;color:#fff;margin:8px 0;}
+#att-tier{font-size:16px;color:#C9A84C;margin:4px 0;}
+#att-session{font-size:14px;color:#90CAF9;margin:4px 0;}
+#video-container{display:none;margin:16px auto;max-width:400px;}
+video{width:100%;border-radius:8px;border:2px solid #C9A84C;}
+#stop-btn{background:#333;color:#fff;border:1px solid #666;padding:10px 24px;border-radius:6px;cursor:pointer;margin-top:8px;}
+#next-btn{background:#C9A84C;color:#000;border:none;padding:12px 24px;font-size:16px;font-weight:bold;border-radius:6px;cursor:pointer;margin-top:12px;}
+</style>
+</head>
+<body>
+<h1>ANTIOCH26</h1>
+<h2>Shiloh Church Global — Check-in</h2>
+<button id="scan-btn" onclick="startScan()">📷 Scan Ticket</button>
+<div id="video-container">
+  <video id="video" autoplay playsinline></video><br>
+  <button id="stop-btn" onclick="stopScan()">✕ Cancel</button>
+</div>
+<div id="result"></div>
+<canvas id="canvas" style="display:none"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<script>
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzcAA8rOunbOnjtOPdPbhK2X-LLf_Q-lS9XQQWHw7CqqKmuPaq--mAoDBYIBNLtBi0/exec';
+
+var scanning = false;
+var stream = null;
+
+function startScan() {
+  document.getElementById('video-container').style.display = 'block';
+  document.getElementById('scan-btn').style.display = 'none';
+  document.getElementById('result').style.display = 'none';
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})
+  .then(function(s) {
+    stream = s;
+    document.getElementById('video').srcObject = s;
+    scanning = true;
+    requestAnimationFrame(tick);
+  })
+  .catch(function() {
+    showResult('error', '❌ Camera Error', 'Please allow camera access', '', '');
+  });
+}
+
+function stopScan() {
+  scanning = false;
+  if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  document.getElementById('video-container').style.display = 'none';
+  document.getElementById('scan-btn').style.display = 'block';
+}
+
+function tick() {
+  if (!scanning) return;
+  var video = document.getElementById('video');
+  var canvas = document.getElementById('canvas');
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    canvas.height = video.videoHeight;
+    canvas.width = video.videoWidth;
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var code = jsQR(imageData.data, imageData.width, imageData.height);
+    if (code) { stopScan(); processTicket(code.data); }
+  }
+  requestAnimationFrame(tick);
+}
+
+function processTicket(ticketId) {
+  showResult('checking', '⏳ Checking...', '', '', '');
+  fetch(SCRIPT_URL + '?ticketId=' + encodeURIComponent(ticketId))
+  .then(function(r){ return r.text(); })
+  .then(function(res) {
+    var r = JSON.parse(res);
+    if (r.status === 'success') showResult('success', '✅ CHECKED IN', r.name, r.tier, r.session);
+    else if (r.status === 'already_in') showResult('already', '⚠️ ALREADY CHECKED IN', r.name, r.tier, r.session);
+    else if (r.status === 'no_session') showResult('checking', '⛔ No Active Session', '', '', '');
+    else showResult('error', '❌ Ticket not found', '', '', '');
+  })
+  .catch(function(){ showResult('error', '❌ Connection Error', '', '', ''); });
+}
+
+function showResult(cls, msg, name, tier, session) {
+  var r = document.getElementById('result');
+  r.className = cls;
+  r.style.display = 'block';
+  r.innerHTML = '<div id="status-msg">' + msg + '</div>' +
+    (name ? '<div id="att-name">' + name + '</div>' : '') +
+    (tier ? '<div id="att-tier">' + tier + '</div>' : '') +
+    (session ? '<div id="att-session">' + session + '</div>' : '') +
+    '<br><button id="next-btn" onclick="startScan()">📷 Scan Next</button>';
+}
+</script>
+</body>
+</html>
